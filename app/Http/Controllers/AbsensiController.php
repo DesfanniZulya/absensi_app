@@ -8,7 +8,7 @@ use App\Models\FaceEmbedding;
 
 class AbsensiController extends Controller
 {
-    // 🔹 HITUNG JARAK GPS
+     // 🔹 HITUNG JARAK GPS (Meter)
     private function distance($lat1, $lon1, $lat2, $lon2)
     {
         $earth = 6371000;
@@ -23,7 +23,7 @@ class AbsensiController extends Controller
         return $earth * (2 * atan2(sqrt($a), sqrt(1-$a)));
     }
 
-    // 🔹 COMPARE WAJAH
+    // 🔹 COMPARE WAJAH (Euclidean Distance)
     private function compareFace($stored, $input)
     {
         $stored = json_decode($stored);
@@ -37,11 +37,11 @@ class AbsensiController extends Controller
         return sqrt($sum);
     }
 
-    // 🔹 REGISTER WAJAH (SIMPAN EMBEDDING)
+    // 🔹 REGISTER WAJAH
     public function registerFace(Request $request)
     {
         $request->validate([
-            'embedding' => 'required|array|min:100'
+            'embedding' => 'required|array'
         ]);
 
         $pegawai = auth()->user();
@@ -60,14 +60,14 @@ class AbsensiController extends Controller
     public function absenMasuk(Request $request)
     {
         $request->validate([
-            'embedding' => 'required|array|min:100',
+            'embedding' => 'required|array',
             'latitude' => 'required',
             'longitude' => 'required'
         ]);
 
         $pegawai = auth()->user();
 
-        // 🔸 AMBIL DATA EMBEDDING
+        // 🔸 Ambil semua embedding user
         $embeddings = FaceEmbedding::where('pegawai_id', $pegawai->id)->get();
 
         if ($embeddings->isEmpty()) {
@@ -76,7 +76,7 @@ class AbsensiController extends Controller
             ], 400);
         }
 
-        // 🔸 CARI YANG PALING MIRIP
+        // 🔸 Cari embedding paling mirip
         $best = 999;
 
         foreach ($embeddings as $emb) {
@@ -87,7 +87,7 @@ class AbsensiController extends Controller
             }
         }
 
-        // 🔸 VALIDASI WAJAH
+        // 🔸 Validasi wajah
         if ($best > 0.6) {
             return response()->json([
                 'message' => 'Wajah tidak cocok',
@@ -95,22 +95,26 @@ class AbsensiController extends Controller
             ], 401);
         }
 
-        // 🔸 VALIDASI LOKASI
+        // 🔸 Koordinat kantor (PUNYA KAMU)
+        $kantorLat = -6.577218616333219;
+        $kantorLong = 106.7824236954577;
+
         $jarak = $this->distance(
             $request->latitude,
             $request->longitude,
-            -0.9471, // ganti koordinat kantor
-            100.4172
+            $kantorLat,
+            $kantorLong
         );
 
+        // 🔸 Validasi radius (100 meter)
         if ($jarak > 100) {
             return response()->json([
                 'message' => 'Di luar area kantor',
-                'jarak' => round($jarak)
+                'jarak_meter' => round($jarak)
             ], 403);
         }
 
-        // 🔸 CEK SUDAH ABSEN
+        // 🔸 Cek sudah absen hari ini
         $cek = Absensi::where('pegawai_id', $pegawai->id)
             ->whereDate('tanggal', today())
             ->first();
@@ -121,7 +125,7 @@ class AbsensiController extends Controller
             ], 400);
         }
 
-        // 🔸 SIMPAN ABSENSI
+        // 🔸 Simpan absensi
         Absensi::create([
             'pegawai_id' => $pegawai->id,
             'tanggal' => now(),
